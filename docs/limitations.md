@@ -13,7 +13,7 @@
 
 ## Assumptions
 - Fresh build from scratch (the team's existing repo could not be accessed).
-- TA'AL data is sample data until a token is confirmed. The connector is now written for TA'AL's real API (sites, students, task-performance) and has been run against live staging (61 sites, 242 students on Dec 1 2026) using a personal staging editor login; a dedicated read-only service account is still needed.
+- All TA'AL data shown is live; there is no sample data. The connector uses TA'AL's real API (sites, students, task-performance). It was first tested against staging (61 sites, 242 students on Dec 1 2026) with a personal editor login, and the GitHub Pages site now reads TA'AL's production API (switched Dec 3 2026). The server version still needs a dedicated read-only service account.
 - TA'AL has no license or account data, so licenses, seats and billing live only in this hub, and a TA'AL "site" stands in for an account on the mobile dashboard.
 - Prices follow the brief: $10/user/month; setup fee by tier; 2-year 5% and 3-year 10% discount; 18% VAT for Israeli organizations unless exempt. Add-on prices were not given, so add-ons are listed but not charged.
 - Tier by seat count: Franchise 1–5 ($1,000), SME 6–15 ($1,500), Municipal 16–50 ($10,000), Enterprise 51–250+ ($30,000). Configurable in `backend/app/pricing.py`.
