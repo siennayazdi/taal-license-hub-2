@@ -517,6 +517,32 @@ def test_migrations_build_exactly_the_tables_the_models_describe(tmp_path):
     assert drift == [], f"models and migrations disagree: {drift}"
 
 
+def test_adopt_takes_over_a_create_all_database_only_when_it_matches(tmp_path):
+    from sqlalchemy import create_engine, inspect, text
+
+    from app.db import Base
+    from app import models  # noqa: F401
+    from app.migrate import UnmanagedDatabase, adopt, upgrade
+
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    engine = create_engine(url)
+    Base.metadata.create_all(engine)
+    with pytest.raises(UnmanagedDatabase):
+        upgrade(url)                              # refuses to guess
+    adopt(url)                                    # same shape as the models, so it is adopted
+    assert "alembic_version" in inspect(engine).get_table_names()
+    upgrade(url)                                  # and now upgrades normally (nothing to do)
+
+    broken = f"sqlite:///{tmp_path / 'broken.db'}"
+    e2 = create_engine(broken)
+    Base.metadata.create_all(e2)
+    with e2.begin() as c:
+        c.execute(text("DROP TABLE soc2_controls"))
+    with pytest.raises(RuntimeError, match="do not match"):
+        adopt(broken)
+    assert "alembic_version" not in inspect(e2).get_table_names()   # changed nothing
+
+
 # ---------------------------------------------------------------- invite and reset emails
 
 def test_invite_and_reset_links_are_emailed_not_printed(dana, anon, channels, monkeypatch, capsys):
