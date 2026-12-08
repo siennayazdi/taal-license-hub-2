@@ -53,10 +53,13 @@ def test_ada_events_and_report(dana):
     assert events and all(e["sample"] for e in events)  # seeded events are labeled as sample data
     pdf = dana.get("/api/orgs/1/ada-report.pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
-    assert b"SAMPLE DATA" in pdf.content
+    from pypdf import PdfReader
+    import io
+    text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
+    assert "SAMPLE DATA" in text
 
 
-def test_sla_makes_no_uptime_or_soc2_claim(dana):
+def test_sla_makes_no_uptime_or_soc2_claim_before_anything_is_set_up(dana):
     sla = dana.get("/api/orgs/1/sla").json()
     assert sla["uptime_monitored"] is False and sla["uptime_pct"] is None and sla["soc2"] == "not started"
 
@@ -149,11 +152,11 @@ def test_activity_updates_last_active_and_clears_idle(anon, dana):
     assert idle["seat_id"] not in [r["seat_id"] for r in after["idle_seats_list"]]
 
 
-def test_sos_event_is_recorded_not_sent(anon, dana):
+def test_sos_event_is_recorded_and_attempted(anon, dana):
     worker = next(w for w in dana.get("/api/orgs/1/workers").json() if w["device_id"])
     anon.post("/api/integration/ada-event", json={"device_id": worker["device_id"], "kind": "whatsapp_sos"}, headers=KEY)
     sos = [n for n in dana.get("/api/orgs/1/notifications").json() if n["kind"] == "sos"]
-    assert sos and "not sent" in sos[0]["message"]
+    assert sos and "needs help" in sos[0]["message"]
     real = [e for e in dana.get("/api/orgs/1/ada-events").json() if not e["sample"]]
     assert real and real[0]["kind"] == "whatsapp_sos"
 

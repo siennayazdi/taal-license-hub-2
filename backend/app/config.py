@@ -44,6 +44,31 @@ class Settings:
     cookie_secure: bool
     expiring_days: int
     vat_rate: float
+    payments_provider: str  # "fake" (tests and demos) or "stripe"
+    stripe_secret_key: str
+    stripe_publishable_key: str
+    stripe_webhook_secret: str
+    stripe_api_base: str
+    app_base_url: str
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    smtp_from: str
+    smtp_starttls: bool
+    twilio_account_sid: str
+    twilio_auth_token: str
+    twilio_sms_from: str
+    twilio_whatsapp_from: str
+    twilio_api_base: str
+    uptime_targets: str  # comma-separated URLs to check
+    upload_dir: str
+    max_upload_bytes: int
+    auto_renew_days_before: int
+    ada_reviewed_by: str
+    ada_reviewed_on: str
+    ada_wording_file: str
+    pdf_font_path: str
 
     @property
     def is_production(self) -> bool:
@@ -74,6 +99,31 @@ def get_settings() -> Settings:
         cookie_secure=_flag("COOKIE_SECURE", env == "production"),
         expiring_days=int(os.environ.get("EXPIRING_DAYS", "30")),
         vat_rate=float(os.environ.get("VAT_RATE", "0.18")),
+        payments_provider=os.environ.get("PAYMENTS_PROVIDER", "fake"),
+        stripe_secret_key=os.environ.get("STRIPE_SECRET_KEY", ""),
+        stripe_publishable_key=os.environ.get("STRIPE_PUBLISHABLE_KEY", ""),
+        stripe_webhook_secret=os.environ.get("STRIPE_WEBHOOK_SECRET", ""),
+        stripe_api_base=os.environ.get("STRIPE_API_BASE", "https://api.stripe.com"),
+        app_base_url=os.environ.get("APP_BASE_URL", "").rstrip("/"),
+        smtp_host=os.environ.get("SMTP_HOST", ""),
+        smtp_port=int(os.environ.get("SMTP_PORT", "587")),
+        smtp_user=os.environ.get("SMTP_USER", ""),
+        smtp_password=os.environ.get("SMTP_PASSWORD", ""),
+        smtp_from=os.environ.get("SMTP_FROM", ""),
+        smtp_starttls=_flag("SMTP_STARTTLS", True),
+        twilio_account_sid=os.environ.get("TWILIO_ACCOUNT_SID", ""),
+        twilio_auth_token=os.environ.get("TWILIO_AUTH_TOKEN", ""),
+        twilio_sms_from=os.environ.get("TWILIO_SMS_FROM", ""),
+        twilio_whatsapp_from=os.environ.get("TWILIO_WHATSAPP_FROM", ""),
+        twilio_api_base=os.environ.get("TWILIO_API_BASE", "https://api.twilio.com"),
+        uptime_targets=os.environ.get("UPTIME_TARGETS", ""),
+        upload_dir=os.environ.get("UPLOAD_DIR", "./uploads"),
+        max_upload_bytes=int(os.environ.get("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))),
+        auto_renew_days_before=int(os.environ.get("AUTO_RENEW_DAYS_BEFORE", "7")),
+        ada_reviewed_by=os.environ.get("ADA_WORDING_REVIEWED_BY", ""),
+        ada_reviewed_on=os.environ.get("ADA_WORDING_REVIEWED_ON", ""),
+        ada_wording_file=os.environ.get("ADA_WORDING_FILE", ""),
+        pdf_font_path=os.environ.get("PDF_FONT_PATH", ""),
     )
 
 
@@ -93,5 +143,9 @@ def check_production_settings() -> None:
         problems.append("TA'AL is not configured: set TAAL_API_BASE_URL and TAAL_LOGIN_NAME + TAAL_LOGIN_PASSWORD")
     if s.auth_mode != "taal":
         problems.append("AUTH_MODE must be 'taal' (sign in with TA'AL editor accounts); 'local' is for automated tests only")
+    if s.payments_provider == "fake":
+        problems.append("PAYMENTS_PROVIDER=fake never charges anyone; set PAYMENTS_PROVIDER=stripe")
+    if s.payments_provider == "stripe" and not (s.stripe_secret_key and s.stripe_webhook_secret):
+        problems.append("PAYMENTS_PROVIDER=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET")
     if problems:
         raise RuntimeError("Unsafe production settings: " + "; ".join(problems))

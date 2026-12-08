@@ -48,7 +48,7 @@ People sign in with their **TA'AL editor username and password**. The hub checks
 
 ## Tests
 ```bash
-cd backend && python -m pytest -q     # 99 tests
+cd backend && python -m pytest -q     # 134 tests
 cd frontend && npm run build          # typecheck + production build
 ```
 
@@ -57,6 +57,7 @@ cd frontend && npm run build          # typecheck + production build
 - `docs/taal-connector.md` – how it talks to TA'AL's API, and what we still need from Khalid
 - `docs/integration-guide.md` – hooks TA'AL's app calls (entitlement, activity, events)
 - `docs/translations.md` – Hebrew / Arabic status
+- `docs/integrations.md` – switching on payments, email/SMS/WhatsApp, renewals, uptime, SOC 2, VAT files, migrations
 - `docs/limitations.md` – what is not built, assumptions, and conflicts in the brief
 - `contracts/openapi.json` – full API description
 

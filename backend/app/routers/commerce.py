@@ -1,19 +1,22 @@
 """Purchasing wizard (Screen 2), billing and POs (Screen 5) and renewals (Screen 6).
 
-No live payments: purchases create an invoice, and purchase orders wait for TA'AL approval.
+Customers can pay by invoice, by purchase order (TA'AL approves it), or by card or bank debit through the
+payment provider (see app/payments.py). Card and bank numbers never touch this server.
 """
+import json
 import re
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import pricing
+from .. import payments, pricing
+from ..collect import charge_invoice, chargeable_default, settle_from_webhook
 from ..config import get_settings
 from ..db import get_db
-from ..models import Department, Invoice, License, Organization, PaymentMethod, PurchaseOrder, User, utcnow
+from ..models import Department, Invoice, License, Organization, Payment, PaymentMethod, PurchaseOrder, User, utcnow
 from ..pdf import make_pdf
 from ..security import check_org_access, get_current_user, require_org_manager, require_platform_admin
 from ..services import get_org_or_404, license_status, log_admin, seats_used
@@ -27,7 +30,7 @@ class PurchaseBody(BaseModel):
     term_years: int = 1
     addons: list[str] = []
     department_id: int | None = None
-    payment: str = "invoice"  # invoice | po
+    payment: str = "invoice"  # invoice | po | card
     po_number: str | None = None
     budget_code: str | None = None
 
@@ -50,9 +53,14 @@ class BillingPatch(BaseModel):
 
 
 class PaymentMethodBody(BaseModel):
-    kind: str  # card | ach
     label: str
-    last4: str
+    kind: str | None = None  # card | ach (only needed without a provider_token)
+    last4: str | None = None
+    provider_token: str | None = None  # "pm_..." from Stripe.js; makes the method chargeable
+
+
+class PayBody(BaseModel):
+    payment_method_id: int | None = None
 
 
 def vat_rate_for(org: Organization) -> float:
@@ -66,6 +74,14 @@ def _quote(seats, term, addons, include_setup, vat):
         return pricing.quote(seats, term, addons, include_setup=include_setup, vat_rate=vat)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+
+
+@router.get("/payments/config")
+def payments_config(user: User = Depends(get_current_user)):
+    """What the browser needs to collect a card. The publishable key is meant to be public; the secret key never leaves the server."""
+    s = get_settings()
+    return {"provider": s.payments_provider,
+            "publishable_key": s.stripe_publishable_key if s.payments_provider == "stripe" else None}
 
 
 @router.get("/pricing/tiers")
@@ -111,9 +127,14 @@ def purchase(org_id: int, body: PurchaseBody, user: User = Depends(get_current_u
         dept = db.get(Department, body.department_id)
         if not dept or dept.org_id != org_id:
             raise HTTPException(404, "Not found.")
-    if body.payment not in ("invoice", "po"):
-        raise HTTPException(422, "Payment must be 'invoice' or 'po'.")
+    if body.payment not in ("invoice", "po", "card"):
+        raise HTTPException(422, "Payment must be 'invoice', 'po' or 'card'.")
     by_po = body.payment == "po"
+    card_method = None
+    if body.payment == "card":
+        card_method = chargeable_default(db, org_id)
+        if not card_method:
+            raise HTTPException(422, "Add a card or bank account first, then choose pay by card.")
     if by_po and not (body.po_number or "").strip():
         raise HTTPException(422, "Enter the purchase order number.")
 
@@ -135,10 +156,15 @@ def purchase(org_id: int, body: PurchaseBody, user: User = Depends(get_current_u
     if by_po:
         db.add(PurchaseOrder(org_id=org_id, license_id=lic.id, invoice_id=inv.id, po_number=body.po_number.strip(),
                              budget_code=body.budget_code, amount=q["total_due"]))
+    if card_method:
+        pay = charge_invoice(db, org, inv, card_method)
+        if pay.status == "failed":
+            db.rollback()  # nothing is bought when the payment fails
+            raise HTTPException(402, pay.error or "The payment failed.")
     log_admin(db, user, org_id, "purchase", lic.contract_key, f"{body.seats} seats, {body.term_years}y, total ${q['total_due']}")
     db.commit()
     return {"license_id": lic.id, "contract_key": lic.contract_key, "invoice_id": inv.id,
-            "invoice_number": inv.number, "status": license_status(lic), "quote": q}
+            "invoice_number": inv.number, "invoice_status": inv.status, "status": license_status(lic), "quote": q}
 
 
 # ---- Renewals (Screen 6) ----
@@ -201,7 +227,8 @@ def renew(license_id: int, body: RenewBody, user: User = Depends(get_current_use
 # ---- Billing and POs (Screen 5) ----
 
 def _method_json(m: PaymentMethod) -> dict:
-    return {"id": m.id, "kind": m.kind, "label": m.label, "last4": m.last4, "is_default": m.is_default}
+    return {"id": m.id, "kind": m.kind, "label": m.label, "last4": m.last4, "is_default": m.is_default,
+            "chargeable": bool(m.provider_ref)}
 
 
 @router.get("/orgs/{org_id}/billing")
@@ -213,8 +240,10 @@ def billing(org_id: int, user: User = Depends(get_current_user), db: Session = D
         "billing_contact_name": org.billing_contact_name, "billing_contact_email": org.billing_contact_email,
         "tax_id": org.tax_id, "vat_exempt": org.vat_exempt, "vat_certificate_name": org.vat_certificate_name,
         "auto_renew": org.auto_renew, "vat_rate": vat_rate_for(org),
+        "has_vat_certificate": bool(org.vat_certificate_path),
         "payment_methods": [_method_json(m) for m in methods],
-        "note": "Payments are by invoice or purchase order. Live card and bank payments are not connected yet.",
+        "payments_provider": get_settings().payments_provider,
+        "note": "Pay by invoice, purchase order, or card or bank debit with a saved payment method.",
     }
 
 
@@ -242,17 +271,30 @@ def update_billing(org_id: int, body: BillingPatch, user: User = Depends(get_cur
 @router.post("/orgs/{org_id}/payment-methods", status_code=201)
 def add_payment_method(org_id: int, body: PaymentMethodBody, user: User = Depends(get_current_user),
                        db: Session = Depends(get_db)):
-    """Only a label and the last four digits are stored. Never full card or bank numbers."""
+    """Save a way to pay. With a provider_token (from Stripe.js) it can be charged. Without one, only a
+    label and the last four digits are kept, for display. Full card or bank numbers are never accepted."""
     require_org_manager(user, org_id)
-    if body.kind not in ("card", "ach"):
-        raise HTTPException(422, "Kind must be card or ach. Purchase orders are added when you buy.")
-    if not re.fullmatch(r"\d{4}", body.last4):
-        raise HTTPException(422, "Enter only the last 4 digits. Full card or account numbers are not accepted.")
+    org = get_org_or_404(db, org_id)
+    provider_ref = None
+    if body.provider_token:
+        try:
+            provider = payments.get_provider()
+            org.payment_customer_id = provider.ensure_customer(org.id, org.name, org.payment_customer_id)
+            details = provider.attach_method(org.payment_customer_id, body.provider_token)
+        except payments.PaymentError as exc:
+            raise HTTPException(422, str(exc))
+        kind, last4, provider_ref = details.kind, details.last4, details.ref
+    else:
+        if body.kind not in ("card", "ach"):
+            raise HTTPException(422, "Kind must be card or ach. Purchase orders are added when you buy.")
+        if not body.last4 or not re.fullmatch(r"\d{4}", body.last4):
+            raise HTTPException(422, "Enter only the last 4 digits. Full card or account numbers are not accepted.")
+        kind, last4 = body.kind, body.last4
     first = not db.scalar(select(PaymentMethod.id).where(PaymentMethod.org_id == org_id))
-    method = PaymentMethod(org_id=org_id, kind=body.kind, label=body.label.strip()[:120], last4=body.last4,
-                           is_default=first)
+    method = PaymentMethod(org_id=org_id, kind=kind, label=body.label.strip()[:120], last4=last4,
+                           is_default=first, provider_ref=provider_ref)
     db.add(method)
-    log_admin(db, user, org_id, "add_payment_method", f"{body.kind} ending {body.last4}")
+    log_admin(db, user, org_id, "add_payment_method", f"{kind} ending {last4}")
     db.commit()
     return _method_json(method)
 
@@ -264,6 +306,14 @@ def remove_payment_method(org_id: int, method_id: int, user: User = Depends(get_
     method = db.get(PaymentMethod, method_id)
     if not method or method.org_id != org_id:
         raise HTTPException(404, "Not found.")
+    if method.provider_ref:
+        try:
+            payments.get_provider().detach_method(method.provider_ref)
+        except payments.PaymentError:
+            pass  # removing it here is what matters; it can no longer be chosen
+    in_use = db.scalars(select(Payment).where(Payment.payment_method_id == method.id)).all()
+    for pay in in_use:  # keep the payment history; just forget which method it used
+        pay.payment_method_id = None
     db.delete(method)
     log_admin(db, user, org_id, "remove_payment_method", f"{method.kind} ending {method.last4}")
     db.commit()
@@ -272,7 +322,8 @@ def remove_payment_method(org_id: int, method_id: int, user: User = Depends(get_
 
 def _invoice_json(inv: Invoice) -> dict:
     return {"id": inv.id, "number": inv.number, "kind": inv.kind, "subtotal": inv.subtotal, "vat": inv.vat,
-            "total": inv.total, "currency": inv.currency, "status": inv.status, "issued_at": inv.issued_at.isoformat()}
+            "total": inv.total, "currency": inv.currency, "status": inv.status, "issued_at": inv.issued_at.isoformat(),
+            "paid_at": inv.paid_at.isoformat() if inv.paid_at else None}
 
 
 @router.get("/orgs/{org_id}/invoices")
@@ -298,8 +349,9 @@ def invoice_pdf(invoice_id: int, user: User = Depends(get_current_user), db: Ses
     ]
     for line in inv.lines:
         lines.append(f"{line['description']}: ${line['amount']:,.2f}")
-    lines += ["", f"Subtotal: ${inv.subtotal:,.2f}", f"VAT: ${inv.vat:,.2f}", f"Total ({inv.currency}): ${inv.total:,.2f}", "",
-              "Payment is by invoice or purchase order."]
+    lines += ["", f"Subtotal: ${inv.subtotal:,.2f}", f"VAT: ${inv.vat:,.2f}", f"Total ({inv.currency}): ${inv.total:,.2f}", ""]
+    lines.append(f"Paid on {inv.paid_at:%Y-%m-%d}." if inv.paid_at
+                 else "Payment is by invoice, purchase order, or the saved card or bank account.")
     return Response(make_pdf(f"Invoice {inv.number}", lines), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{inv.number}.pdf"'})
 
@@ -356,3 +408,66 @@ def approve_po(po_id: int, user: User = Depends(require_platform_admin), db: Ses
 @router.post("/purchase-orders/{po_id}/reject")
 def reject_po(po_id: int, user: User = Depends(require_platform_admin), db: Session = Depends(get_db)):
     return _decide_po(po_id, False, user, db)
+
+
+# ---- Paying an invoice, and the provider's delayed results ----
+
+@router.post("/invoices/{invoice_id}/pay")
+def pay_invoice(invoice_id: int, body: PayBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    inv = db.get(Invoice, invoice_id)
+    if not inv:
+        raise HTTPException(404, "Not found.")
+    check_org_access(user, inv.org_id)
+    require_org_manager(user, inv.org_id)
+    org = get_org_or_404(db, inv.org_id)
+    if inv.status == "paid":
+        raise HTTPException(409, "This invoice is already paid.")
+    if inv.status != "issued":
+        raise HTTPException(409, f"This invoice is {inv.status.replace('_', ' ')} and cannot be paid now.")
+    if body.payment_method_id:
+        method = db.get(PaymentMethod, body.payment_method_id)
+        if not method or method.org_id != inv.org_id:
+            raise HTTPException(404, "Not found.")
+    else:
+        method = chargeable_default(db, inv.org_id)
+    if not method or not method.provider_ref:
+        raise HTTPException(422, "Choose a saved card or bank account that can be charged.")
+    pay = charge_invoice(db, org, inv, method)
+    log_admin(db, user, inv.org_id, "pay_invoice", inv.number, f"{pay.status} via {method.kind} ending {method.last4}")
+    result = _payment_json(pay)
+    db.commit()
+    if pay.status == "failed":
+        raise HTTPException(402, pay.error or "The payment failed.")
+    return {"payment": result, "invoice": _invoice_json(inv)}
+
+
+def _payment_json(p: Payment) -> dict:
+    return {"id": p.id, "invoice_id": p.invoice_id, "amount": p.amount, "currency": p.currency, "status": p.status,
+            "error": p.error, "created_at": p.created_at.isoformat() if p.created_at else None}
+
+
+@router.get("/orgs/{org_id}/payments")
+def list_payments(org_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_org_access(user, org_id)
+    rows = db.scalars(select(Payment).where(Payment.org_id == org_id).order_by(Payment.id.desc()))
+    return [_payment_json(p) for p in rows]
+
+
+@router.post("/webhooks/stripe", include_in_schema=False)
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+    """Stripe tells us when a bank debit settles or bounces. The signature proves the call is from Stripe."""
+    payload = await request.body()
+    secret = get_settings().stripe_webhook_secret
+    if not payments.verify_stripe_signature(payload, request.headers.get("stripe-signature", ""), secret):
+        raise HTTPException(400, "Bad signature.")
+    try:
+        event = json.loads(payload)
+        kind = event["type"]
+        obj = event["data"]["object"]
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(400, "Bad event.")
+    if kind in ("payment_intent.succeeded", "payment_intent.payment_failed"):
+        err = (obj.get("last_payment_error") or {}).get("message")
+        settle_from_webhook(db, obj.get("id", ""), kind.endswith("succeeded"), err)
+        db.commit()
+    return {"received": True}

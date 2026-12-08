@@ -23,14 +23,20 @@ export default function Audit() {
         <a className="btn" href={`/api/orgs/${orgId}/ada-report.pdf`}>{t("exportAda")}</a>
       </div>
       <Notice tone="info">{t("adaNote")}</Notice>
+      <Async state={sla}>
+        {(s) => (s.ada_wording?.reviewed
+          ? <p className="muted small">{s.ada_wording.status_line}</p>
+          : <Notice tone="">{t("adaDraft")}</Notice>)}
+      </Async>
 
       <Card title={t("slaTitle")}>
         <Async state={sla}>
           {(s) => (
             <>
               <dl className="kv">
-                <dt>{t("uptime")}</dt><dd>{s.uptime_monitored ? `${s.uptime_pct}%` : t("notMonitored")}</dd>
-                <dt>{t("soc2")}</dt><dd>{s.soc2 === "not started" ? t("soc2NotStarted") : s.soc2}</dd>
+                <dt>{t("uptime")}</dt>
+                <dd>{s.uptime_monitored ? <>{s.uptime_pct}% <span className="muted small">({t("uptimeChecks", { n: s.uptime.checks, d: s.uptime.window_days })})</span></> : t("notMonitored")}</dd>
+                <dt>{t("soc2")}</dt><dd>{s.soc2 === "not started" ? t("soc2NotStarted") : t("soc2Progress", { n: s.soc2_detail.implemented_or_verified, total: s.soc2_detail.total })}</dd>
               </dl>
               <p className="muted small">{t("slaNote")}</p>
             </>

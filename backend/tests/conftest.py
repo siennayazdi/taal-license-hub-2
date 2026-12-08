@@ -1,7 +1,8 @@
 import os
 
 # Must be set before the app is imported.
-os.environ["DATABASE_URL"] = "sqlite://"
+# Set TEST_DATABASE_URL=postgresql+psycopg://... to run the whole suite on Postgres.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "sqlite://")
 os.environ["APP_ENV"] = "development"
 os.environ["TAAL_API_BASE_URL"] = "https://taal.example/api"  # never reached: httpx is faked below
 os.environ["TAAL_API_TOKEN"] = "test-token"

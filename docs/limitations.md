@@ -2,14 +2,19 @@
 
 ## Not built / not real yet
 - **License management screens are switched off.** TA'AL's API has no licenses, seats, customers, invoices or billing, and the hub shows only live TA'AL data, so portfolio, purchase, renewal, utilization, billing, seats, audit, alerts and users are not routed. Ask Khalid where license records live.
-- Real email, SMS, WhatsApp. Alerts and SOS are recorded in the app only; invite links print to the server log.
-- Payments. Only a label and last 4 digits are stored. "Pay by invoice" and purchase orders work; cards and ACH are not charged.
-- Automatic renewal. The `auto_renew` setting is saved but nothing renews on its own.
-- Database migrations (Alembic) and a Postgres test run.
-- SSO, TA'AL write actions, VAT certificate file upload (reference name only).
-- Hebrew/Arabic text inside PDFs; native review of translations.
-- Uptime monitoring and SOC 2. The Service Level screen says "not monitored" and "not started" on purpose.
-- The assistance event trail ("ADA") wording has not been reviewed by a lawyer. Seed events are labelled sample data.
+- SSO, TA'AL write actions, native-speaker review of the Hebrew and Arabic screen text. Seed events are labelled sample data (test fixture only).
+
+## Built, but needs your accounts or a person before it is "real"
+The code below is written and tested (134 backend tests, on SQLite and on Postgres 16), but it sits behind the unrouted license screens, so it only matters once those are turned on. Each item needs something only the client can supply. Setup steps: `docs/integrations.md`.
+- **Card and bank payments.** Real Stripe code (customers, saved methods, charges, signed webhooks for slow bank debits). Tested against a recorded copy of Stripe's protocol, never against Stripe itself. Needs a Stripe account and keys. The web form collects cards only; bank debits need Stripe's bank-account form added (the server already accepts bank methods).
+- **Email, SMS and WhatsApp.** Email through any SMTP server; SMS and WhatsApp through Twilio. Tested with fakes only. WhatsApp messages outside a worker's 24-hour chat window need templates approved by WhatsApp. Until configured, every alert is logged as "skipped" in the delivery log.
+- **Automatic renewal.** Runs from `python -m app.jobs daily` (or the `jobs` container in `docker-compose.yml`); it must be scheduled.
+- **Uptime.** Real checks are stored and the Service Level screen shows the real percentage with the number of checks. Needs `UPTIME_TARGETS` and the job running; until then it says "Not monitored yet".
+- **SOC 2.** A 20-item checklist with owners and evidence links. It tracks progress only; only an independent auditor can issue a SOC 2 report, and the app never says "certified".
+- **Assistance report ("ADA") wording.** Prints "DRAFT WORDING" until `ADA_WORDING_REVIEWED_BY` and `ADA_WORDING_REVIEWED_ON` are set. A lawyer has to approve the text; the approved text can be supplied as a file (`ADA_WORDING_FILE`).
+- **VAT certificates.** Real upload (PDF, PNG, JPG; 5 MB; checked by content) into `UPLOAD_DIR`, which must be backed up. Staff still confirm the exemption by hand.
+- **Hebrew and Arabic in PDFs.** Embedded font, Arabic letter joining, right-to-left order. Checked by eye on a sample page; a native speaker should check a real invoice.
+- **Database.** Alembic migrations (`backend/migrations`); the full suite passes on Postgres 16. In production the app applies migrations on start. They describe a brand-new database and do not adopt one created earlier by `create_all`.
 
 ## Assumptions
 - Fresh build from scratch (the team's existing repo could not be accessed).

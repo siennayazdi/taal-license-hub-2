@@ -7,9 +7,11 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import ada_text
 from ..db import get_db
+from ..notify import dispatch_pending, send_sos
 from ..models import (
-    ActivityEvent, AdaEvent, AdminAction, AlertRule, Department, License, Notification, SeatAssignment,
+    ActivityEvent, AdaEvent, AdminAction, AlertRule, Department, License, Notification, NotificationDelivery, SeatAssignment,
     SosContact, User, Worker, utcnow,
 )
 from ..pdf import make_pdf
@@ -127,15 +129,14 @@ def ada_events(org_id: int, limit: int = 200, user: User = Depends(get_current_u
 
 @router.get("/orgs/{org_id}/ada-report.pdf")
 def ada_report(org_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """A record of assistance events. It is not legal advice and the wording needs a lawyer's review."""
+    """A record of assistance events. The wording carries a draft notice until a lawyer has approved it (app/ada_text.py)."""
     check_org_access(user, org_id)
     org = get_org_or_404(db, org_id)
     names = {w.id: w.name for w in db.scalars(select(Worker).where(Worker.org_id == org_id))}
     events = db.scalars(select(AdaEvent).where(AdaEvent.org_id == org_id).order_by(AdaEvent.at)).all()
+    text = ada_text.wording()
     lines = [f"Organization: {org.name}", f"Generated: {utcnow():%Y-%m-%d %H:%M} UTC",
-             f"Events listed: {len(events)}", "",
-             "This report lists digital assistance events recorded by the platform.",
-             "The wording has not been reviewed by a lawyer.", ""]
+             f"Events listed: {len(events)}", "", *text["paragraphs"], text["status_line"], ""]
     if any(e.sample for e in events):
         lines += ["SAMPLE DATA: events marked [sample] are demonstration data, not real worker activity.", ""]
     for e in events:
@@ -143,14 +144,6 @@ def ada_report(org_id: int, user: User = Depends(get_current_user), db: Session 
         lines.append(f"{e.at:%Y-%m-%d %H:%M}  {e.kind}  {names.get(e.worker_id, '-')}{tag}  {e.detail}"[:110])
     return Response(make_pdf("Assistance event report", lines), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="assistance-report.pdf"'})
-
-
-@router.get("/orgs/{org_id}/sla")
-def sla(org_id: int, user: User = Depends(get_current_user)):
-    """The client does not monitor uptime yet and has not started SOC 2, so nothing is claimed here."""
-    check_org_access(user, org_id)
-    return {"uptime_monitored": False, "uptime_pct": None, "soc2": "not started",
-            "note": "Uptime monitoring is not set up yet. No availability or SOC 2 claim is made."}
 
 
 # ---- Screen 8: alert rules ----
@@ -192,7 +185,7 @@ def alert_rules(org_id: int, user: User = Depends(get_current_user), db: Session
     return {"rules": [_rule_json(r) for r in rules],
             "sos_contacts": [{"id": c.id, "name": c.name, "email": c.email, "phone": c.phone, "via_sms": c.via_sms,
                               "via_email": c.via_email, "via_whatsapp": c.via_whatsapp} for c in contacts],
-            "delivery_note": "Alerts are recorded here. Email, SMS and WhatsApp sending is not connected yet."}
+            "delivery_note": "Alerts are shown here and also sent by email, SMS and WhatsApp when those services are set up."}
 
 
 @router.put("/orgs/{org_id}/alert-rules")
@@ -243,7 +236,25 @@ def mark_read(notification_id: int, user: User = Depends(get_current_user), db: 
 
 @router.post("/jobs/daily-checks")
 def daily_checks(user: User = Depends(require_platform_admin), db: Session = Depends(get_db)):
-    return {"created": run_daily_checks(db)}
+    created = run_daily_checks(db)
+    return {"created": created, "sent": dispatch_pending(db)}
+
+
+@router.post("/jobs/run-all")
+def run_all_jobs(user: User = Depends(require_platform_admin), db: Session = Depends(get_db)):
+    """Everything the daily scheduler does: alerts, automatic renewals, sending alerts, an uptime check."""
+    from ..jobs import run_daily
+    return run_daily(db)
+
+
+@router.get("/orgs/{org_id}/deliveries")
+def deliveries(org_id: int, limit: int = 100, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What was sent (or skipped, or failed) on each channel."""
+    require_org_manager(user, org_id)
+    rows = db.scalars(select(NotificationDelivery).where(NotificationDelivery.org_id == org_id)
+                      .order_by(NotificationDelivery.id.desc()).limit(min(max(limit, 1), 500)))
+    return [{"id": d.id, "notification_id": d.notification_id, "channel": d.channel, "recipient": d.recipient,
+             "status": d.status, "detail": d.detail, "at": d.at.isoformat()} for d in rows]
 
 
 # ---- Admin activity log ----
@@ -313,12 +324,9 @@ def ada_event(body: AdaBody, db: Session = Depends(get_db)):
         raise HTTPException(422, "Unknown event kind.")
     worker = _find_worker(db, body.worker_id, body.device_id)
     log_ada(db, worker.org_id, body.kind, worker.id, body.detail)
+    sent = None
     if body.kind == "whatsapp_sos":
-        contacts = db.scalars(select(SosContact).where(SosContact.org_id == worker.org_id)).all()
-        channels = sorted({c for ct in contacts for c, on in (("sms", ct.via_sms), ("email", ct.via_email),
-                                                              ("whatsapp", ct.via_whatsapp)) if on})
-        who = ", ".join(c.name for c in contacts) or "no contacts set"
-        db.add(Notification(org_id=worker.org_id, kind="sos", channels=channels, dedupe_key=f"sos:{utcnow().isoformat()}:{worker.id}",
-                            message=f"SOS from {worker.name}. On-call: {who}. (Recorded only; not sent yet.)"))
+        org = get_org_or_404(db, worker.org_id)
+        sent = send_sos(db, org, worker.name, body.detail or None)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, **({"sos": sent} if sent else {})}
