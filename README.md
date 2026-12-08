@@ -10,7 +10,7 @@ Built by a TAMID team for TA'AL (client contact: Ilana Mushkin). Read `docs/limi
 | Overview | `/` | Totals across your sites: sites, workers, active workers (14 days), tasks (7 days), most active sites |
 | Sites | `/accounts` | Each TA'AL site: workers, active workers, tasks this week, average task time, recent activity |
 
-**License screens are switched off.** The code for portfolio, purchase, renewal, utilization, billing, seats, audit, alerts and users (`frontend/src/pages/`, hub API under `/api/orgs/...`) is still in the repo but not shown: TA'AL's API (staging, v0.0.60) has no licenses, seats, customers or billing, and the hub will not show made-up records. They come back once TA'AL provides that data.
+**License screens are switched off.** The code for portfolio, purchase, renewal, utilization, billing, seats, audit, alerts and users (`frontend/src/pages/`, hub API under `/api/orgs/...`) is still in the repo but not shown: TA'AL's API (v0.0.60) has no licenses, seats, customers or billing, and the hub will not show made-up records. They also keep their records in the hub's own database, so they need the server version (`./dev.sh` or Docker, see `docs/deployment.md`); the browser-only GitHub Pages site cannot run them. They come back once TA'AL provides that data and hosts the server version.
 
 Languages: English, Hebrew, Arabic (right-to-left). Hebrew and Arabic are first drafts and **need a native speaker's review** (`docs/translations.md`).
 
@@ -38,7 +38,7 @@ cd frontend && npm install && npm run dev   # pages on :5173, forwards /api to :
 </details>
 
 ## Cloud version (GitHub Pages)
-https://siennayazdi.github.io/taal-license-hub-2/ is rebuilt by `.github/workflows/pages.yml` on every push to `main`, after the tests pass. GitHub Pages cannot run the Python backend, so this build (`VITE_TAAL_API` set) runs **in the browser only**: it signs in to TA'AL directly with each person's own editor account, keeps their TA'AL token in the tab's sessionStorage, and computes the same counts as the backend (`frontend/src/static/taal.ts`). TA'AL's API allows this (`Access-Control-Allow-Origin: *`). It points at staging unless the repository variable `TAAL_API_URL` is set. The backend version (`./dev.sh`, Docker) remains the production architecture: it keeps TA'AL tokens and worker records off people's devices.
+https://siennayazdi.github.io/taal-license-hub-2/ is rebuilt by `.github/workflows/pages.yml` on every push to `main`, after the tests pass. GitHub Pages cannot run the Python backend, so this build (`VITE_TAAL_API` set) runs **in the browser only**: it signs in to TA'AL directly with each person's own editor account, keeps their TA'AL token in the tab's sessionStorage, and computes the same counts as the backend (`frontend/src/static/taal.ts`). TA'AL's API allows this (`Access-Control-Allow-Origin: *`). It points at TA'AL's production API (`https://prod-web-app0da5905.azurewebsites.net/api`) unless the repository variable `TAAL_API_URL` is set. The backend version (`./dev.sh`, Docker) remains the production architecture: it keeps TA'AL tokens and worker records off people's devices.
 
 ## Signing in
 People sign in with their **TA'AL editor username and password**. The hub checks them live against TA'AL (`POST /editor/login`) and never stores the password or TA'AL's token.

@@ -55,7 +55,7 @@ jobs:
         working-directory: frontend
         env:
           # TA'AL's API address. Override with a repository variable TAAL_API_URL (e.g. for production).
-          VITE_TAAL_API: ${{ vars.TAAL_API_URL || 'https://staging-gfa2eybwcweaerds.westus2-01.azurewebsites.net/api' }}
+          VITE_TAAL_API: ${{ vars.TAAL_API_URL || 'https://prod-web-app0da5905.azurewebsites.net/api' }}
           PAGES_BASE: /${{ github.event.repository.name }}/
         run: |
           npm ci

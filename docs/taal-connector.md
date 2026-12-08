@@ -4,7 +4,7 @@ The phone never talks to TA'AL directly. The backend does, so the token stays se
 TA'AL's own API description is saved in `contracts/taal-backend-openapi.json` (taal-backend-crud v0.0.60, from the staging Swagger page).
 
 ## Configuration
-Live data only; there is no sample mode. Needs `TAAL_API_BASE_URL` (https; staging is `https://staging-gfa2eybwcweaerds.westus2-01.azurewebsites.net/api`) and **either**
+Live data only; there is no sample mode. Needs `TAAL_API_BASE_URL` (https; production is `https://prod-web-app0da5905.azurewebsites.net/api`, staging is `https://staging-gfa2eybwcweaerds.westus2-01.azurewebsites.net/api`) and **either**
   - `TAAL_LOGIN_NAME` + `TAAL_LOGIN_PASSWORD` (recommended): the hub signs in with `POST /editor/login`, keeps the token in memory, and signs in again before it expires or if TA'AL answers 401; or
   - `TAAL_API_TOKEN`: a ready-made token. Khalid confirmed these tokens come from the editor login and **expire** (date unknown), so this is only for quick tests.
 
