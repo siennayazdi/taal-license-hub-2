@@ -10,7 +10,8 @@ say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 command -v python3 >/dev/null || die "Python 3.12+ is needed: https://www.python.org/downloads/"
-command -v npm >/dev/null || die "Node 20+ is needed: https://nodejs.org/"
+command -v npm >/dev/null || die "Node 22+ is needed: https://nodejs.org/"
+[ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || die "Node 22+ is needed (you have $(node -v)): https://nodejs.org/"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || die "Python 3.12+ is needed (found $(python3 --version))."
 
 # --- backend setup (only does work when something changed) ---

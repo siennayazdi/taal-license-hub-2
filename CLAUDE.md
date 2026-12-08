@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## What this is
-TA'AL License Hub: a mobile-first hub for TA'AL. FastAPI backend plus a React/Vite frontend. **Hard rule from the client: show only real data from TA'AL's live API. No demo, sample or seeded data in the running app.** TA'AL's API has no licenses, seats, customers or billing, so the license-management screens (`frontend/src/pages/` other than Overview/Accounts/Login, and the hub's `/api/orgs/...` routers) are kept but **unrouted** until TA'AL provides that data. English, Hebrew and Arabic (RTL). Anything AI-related is out of scope by decision. `docs/limitations.md` lists what is unbuilt and the open questions with the client.
+TA'AL License Hub: a mobile-first hub for TA'AL. FastAPI backend plus a React/Vite frontend. **Hard rule from the client: show only real data from TA'AL's live API. No demo, sample or seeded data in the running app.** TA'AL's API has no licenses, seats, customers or billing, so the license-management screens (`frontend/src/pages/` other than Overview/Accounts/Login, and the hub's `/api/orgs/...` routers) are kept but **unrouted by default**: they appear only when the server build sets `VITE_LICENSE_SCREENS=on` (never in the Pages build), until TA'AL provides that data. English, Hebrew and Arabic (RTL). Anything AI-related is out of scope by decision. `docs/limitations.md` lists what is unbuilt and the open questions with the client.
 
 ## Commands
 `./dev.sh` (repo root) is the one-step local run: it creates the venv, installs packages, requires `backend/.env` with working TA'AL credentials (checked with `app.taal.check`), and runs uvicorn on :8000 plus Vite on :5173 together. Ctrl+C stops both.
@@ -18,7 +18,7 @@ python -m app.taal.check            # verify the live TA'AL connection (counts o
 python -m app.jobs daily            # alerts, automatic renewals, sending alerts, uptime check (see docs/integrations.md)
 TEST_DATABASE_URL=postgresql+psycopg://user:pass@host/db python -m pytest -q   # the suite on Postgres
 ```
-Frontend (Node 20, run from `frontend/`): `npm install`, `npm run dev` (http://localhost:5173, proxies `/api` to :8000), `npm run build` (runs `tsc --noEmit` and then the Vite build; this is the frontend's check, since it has no test files).
+Frontend (Node 22, run from `frontend/`): `npm install`, `npm run dev` (http://localhost:5173, proxies `/api` to :8000), `npm run build` (runs `tsc --noEmit` and then the Vite build; plus `npm test` runs the translation tests).
 
 Docker: copy root `.env.example` to `.env`, then `docker compose up` (Postgres + backend + nginx frontend on :8080). See `docs/deployment.md`.
 
