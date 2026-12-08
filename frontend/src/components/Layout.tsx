@@ -1,21 +1,27 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { LICENSE_SCREENS } from "../api";
 import { LANGS, useI18n } from "../i18n";
 import { useSession } from "../session";
 import { Loading } from "./ui";
 
-// Only screens backed by live TA'AL data. The license, billing, seat, alert and audit screens stay unrouted until
-// TA'AL's API provides that data (it has none today), so the hub never shows made-up records.
+// Screens backed by live TA'AL data. The license, billing, seat, alert and audit screens are added only when
+// VITE_LICENSE_SCREENS=on (server version); they never show made-up records.
 const NAV: { to: string; key: string; end?: boolean }[] = [
   { to: "/", key: "navOverview", end: true },
   { to: "/accounts", key: "navSites" },
+];
+const LICENSE_NAV: { to: string; key: string; end?: boolean }[] = [
+  { to: "/portfolio", key: "navPortfolio" }, { to: "/purchase", key: "navPurchase" }, { to: "/seats", key: "navSeats" },
+  { to: "/utilization", key: "navUtilization" }, { to: "/billing", key: "navBilling" }, { to: "/renewal", key: "navRenewal" },
+  { to: "/audit", key: "navAudit" }, { to: "/alerts", key: "navAlerts" }, { to: "/users", key: "navUsers" },
 ];
 
 export default function Layout() {
   const { t, lang, setLang } = useI18n();
   const { user, search, setSearch, signOut } = useSession();
   const [open, setOpen] = useState(false);
-  const items = NAV;
+  const items = LICENSE_SCREENS ? [...NAV, ...LICENSE_NAV] : NAV;
 
   const links = (onClick?: () => void) =>
     items.map((n) => (

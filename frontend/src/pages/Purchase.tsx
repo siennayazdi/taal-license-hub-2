@@ -80,7 +80,7 @@ export default function Purchase() {
         <Notice tone="ok">{result.contract_key} · {t("invoiceNumber")} {result.invoice_number}</Notice>
         {result.status === "pending_po" && <Notice tone="">{t("statusPending_po")}</Notice>}
         <div className="row">
-          <Link className="btn" to="/">{t("navPortfolio")}</Link>
+          <Link className="btn" to="/portfolio">{t("navPortfolio")}</Link>
           <Link className="btn secondary" to="/billing">{t("navBilling")}</Link>
         </div>
       </>

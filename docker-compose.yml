@@ -30,7 +30,10 @@ services:
     depends_on:
       backend: { condition: service_started }
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_LICENSE_SCREENS: ${LICENSE_SCREENS:-off}
     ports: ["8080:80"]
     depends_on: [backend]
 volumes:

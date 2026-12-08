@@ -25,3 +25,12 @@ Run `npm run build` in `frontend`, then start the backend with `FRONTEND_DIST=/p
 
 ## Not wired up
 Nothing is hard-wired any more, but the outside services need the client's accounts: Stripe, an SMTP server, Twilio, and a lawyer's approval of the report wording. See `docs/integrations.md`.
+
+## Turning on the license screens
+
+The portfolio, purchase, seats, utilization, billing, renewal, audit, alerts and users screens are off by default (TA'AL's API has no license data yet, and the hub shows only real data). They need the hub database, so they only work in the server version, never in the GitHub Pages build.
+
+- Docker: `LICENSE_SCREENS=on docker compose up --build`
+- Local: `VITE_LICENSE_SCREENS=on ./dev.sh`
+
+When on, the menu gains nine entries and the routes `/portfolio`, `/purchase`, `/seats`, `/utilization`, `/billing`, `/renewal`, `/audit`, `/alerts` and `/users` exist. Turn it off again by rebuilding without the setting.

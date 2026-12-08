@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG VITE_LICENSE_SCREENS=off
+ENV VITE_LICENSE_SCREENS=$VITE_LICENSE_SCREENS
 RUN npm run build
 
 FROM nginx:1.27-alpine
