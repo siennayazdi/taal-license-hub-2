@@ -19,6 +19,9 @@ function messageFrom(body: any, fallback: string): string {
 /** True in the GitHub Pages build: no hub server; the page talks to TA'AL directly (see static/taal.ts). */
 export const STATIC_MODE = Boolean(import.meta.env.VITE_TAAL_API);
 
+/** The license, billing, seat, alert and audit screens. Off unless the server version is built with VITE_LICENSE_SCREENS=on (they need the hub database, so never in the browser-only build). */
+export const LICENSE_SCREENS = !STATIC_MODE && import.meta.env.VITE_LICENSE_SCREENS === "on";
+
 export async function api<T = any>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   if (STATIC_MODE) {
     const { staticApi, StaticApiError } = await import("./static/taal");

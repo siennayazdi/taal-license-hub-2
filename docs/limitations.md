@@ -1,7 +1,7 @@
 # Limitations, assumptions and open questions
 
 ## Not built / not real yet
-- **License management screens are switched off.** TA'AL's API has no licenses, seats, customers, invoices or billing, and the hub shows only live TA'AL data, so portfolio, purchase, renewal, utilization, billing, seats, audit, alerts and users are not routed. Ask Khalid where license records live.
+- **License management screens are switched off.** TA'AL's API has no licenses, seats, customers, invoices or billing, and the hub shows only live TA'AL data, so portfolio, purchase, renewal, utilization, billing, seats, audit, alerts and users are not routed unless the server version is built with `VITE_LICENSE_SCREENS=on` (see `docs/deployment.md`). Ask Khalid where license records live.
 - SSO, TA'AL write actions, native-speaker review of the Hebrew and Arabic screen text. Seed events are labelled sample data (test fixture only).
 
 ## Built, but needs your accounts or a person before it is "real"
