@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
+from ..notify import send_email
 from ..models import LoginAttempt, Organization, PasswordToken, TaalAccountLink, User, utcnow
 from ..security import (
     COOKIE_NAME, SESSION_HOURS, create_session_token, get_current_user, hash_password, hash_token,
@@ -143,13 +144,22 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
 
 
 def issue_token(db: Session, user: User, purpose: str) -> str:
-    """Store only a hash of the token. The raw value goes to the user (and, for now, the server log)."""
+    """Store only a hash of the token. The raw value is emailed to the user. If email is not set up (or fails),
+    the link is printed in the server log instead so an admin can pass it on."""
     token = new_token()
     hours = INVITE_HOURS if purpose == "invite" else RESET_HOURS
     db.add(PasswordToken(user_id=user.id, token_hash=hash_token(token), purpose=purpose,
                          expires_at=utcnow() + timedelta(hours=hours)))
     db.commit()
-    print(f"[email not sent yet] {purpose} link for {user.email}: /set-password?token={token}", flush=True)
+    link = f"{get_settings().app_base_url}/set-password?token={token}"
+    if purpose == "invite":
+        subject, intro = "You are invited to TA'AL License Hub", "You have been invited to TA'AL License Hub. Choose a password here:"
+    else:
+        subject, intro = "Reset your TA'AL License Hub password", "Someone asked to reset your password. If it was you, choose a new one here:"
+    outcome = send_email(user.email, subject,
+                         f"Hello {user.name},\n\n{intro}\n{link}\n\nThis link works for {hours} hours and can be used once.\n")
+    if outcome.status != "sent":
+        print(f"[email not sent: {outcome.detail}] {purpose} link for {user.email}: {link}", flush=True)
     return token
 
 

@@ -16,11 +16,23 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://hub:${POSTGRES_PASSWORD}@db:5432/hub
+    volumes: [uploads:/srv/uploads]
     depends_on:
       db: { condition: service_healthy }
+  jobs:
+    # Alerts, automatic renewals, sending alerts, uptime checks. See docs/integrations.md.
+    build: ./backend
+    command: ["python", "-m", "app.jobs", "loop"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://hub:${POSTGRES_PASSWORD}@db:5432/hub
+    healthcheck: { disable: true }
+    depends_on:
+      backend: { condition: service_started }
   frontend:
     build: ./frontend
     ports: ["8080:80"]
     depends_on: [backend]
 volumes:
   dbdata:
+  uploads:

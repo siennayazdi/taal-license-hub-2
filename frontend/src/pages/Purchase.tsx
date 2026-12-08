@@ -53,6 +53,8 @@ export default function Purchase() {
   const [addons, setAddons] = useState<string[]>([]);
   const [dept, setDept] = useState("");
   const [payment, setPayment] = useState("invoice");
+  const billingInfo = useAsync(() => get(`/api/orgs/${orgId}/billing`), [orgId]);
+  const hasCard = !!billingInfo.data?.payment_methods?.some((m: any) => m.chargeable);
   const [po, setPo] = useState("");
   const [budget, setBudget] = useState("");
   const [result, setResult] = useState<any>(null);
@@ -149,6 +151,8 @@ export default function Purchase() {
                   <legend>{t("payBy")}</legend>
                   <label className="check"><input type="radio" name="pay" checked={payment === "invoice"} onChange={() => setPayment("invoice")} />{t("byInvoice")}</label>
                   <label className="check"><input type="radio" name="pay" checked={payment === "po"} onChange={() => setPayment("po")} />{t("byPo")}</label>
+                  <label className="check"><input type="radio" name="pay" checked={payment === "card"} disabled={!hasCard} onChange={() => setPayment("card")} />{t("byCard")}</label>
+                  {!hasCard && <p className="muted small">{t("noChargeable")}</p>}
                 </fieldset>
                 {payment === "po" && (
                   <>
@@ -156,7 +160,7 @@ export default function Purchase() {
                     <Field label={t("budgetCode")}><input type="text" value={budget} onChange={(e) => setBudget(e.target.value)} /></Field>
                   </>
                 )}
-                <p className="muted small">{t("noLivePayments")}</p>
+                <p className="muted small">{t("payNote")}</p>
                 {a.error && <Notice tone="bad">{a.error}</Notice>}
                 <button className="btn" style={{ width: "100%" }} disabled={a.busy || !canManage || !quote || (payment === "po" && !po.trim())} onClick={placeOrder}>{t("placeOrder")}</button>
               </Card>

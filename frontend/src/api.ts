@@ -56,3 +56,20 @@ export const post = <T = any>(path: string, body: unknown = {}) => api<T>(path, 
 export const put = <T = any>(path: string, body: unknown) => api<T>(path, { method: "PUT", body });
 export const patch = <T = any>(path: string, body: unknown) => api<T>(path, { method: "PATCH", body });
 export const del = <T = any>(path: string) => api<T>(path, { method: "DELETE" });
+
+/** Sends one file as multipart form data (the browser sets the content type and boundary). Needs the backend; the browser-only build does not use it. */
+export async function upload<T = any>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  let resp: Response;
+  try {
+    resp = await fetch(path, { method: "POST", body: form, credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, "Cannot reach the server. Check your connection and try again.");
+  }
+  const text = await resp.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!resp.ok) throw new ApiError(resp.status, messageFrom(data, `Something went wrong (${resp.status}).`));
+  return data as T;
+}

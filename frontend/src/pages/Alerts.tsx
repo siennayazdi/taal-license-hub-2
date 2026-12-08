@@ -14,6 +14,7 @@ export default function Alerts() {
   const { canManage } = useSession();
   const state = useAsync(() => get(`/api/orgs/${orgId}/alert-rules`), [orgId]);
   const notes = useAsync(() => get<any[]>(`/api/orgs/${orgId}/notifications`), [orgId]);
+  const deliveries = useAsync(async () => (canManage ? get<any[]>(`/api/orgs/${orgId}/deliveries?limit=50`) : []), [orgId, canManage]);
   const log = useAsync(async () => (canManage ? get<any[]>(`/api/orgs/${orgId}/admin-log?limit=50`) : []), [orgId, canManage]);
   const [rules, setRules] = useState<any[]>([]);
   const [sos, setSos] = useState<any[]>([]);
@@ -57,6 +58,21 @@ export default function Alerts() {
                 </fieldset>
               ))}
             </Card>
+
+            {canManage && (
+              <Card title={t("deliveryLog")}>
+                <Async state={deliveries}>
+                  {(rows) => (
+                    <DataTable rows={rows} rowKey={(r) => r.id} columns={[
+                      { header: t("when"), cell: (r) => fmtDateTime(r.at) },
+                      { header: t("channel"), cell: (r) => r.channel },
+                      { header: t("recipient"), cell: (r) => r.recipient },
+                      { header: t("details"), cell: (r) => <>{t(r.status)}{r.detail ? `: ${r.detail}` : ""}</> },
+                    ]} />
+                  )}
+                </Async>
+              </Card>
+            )}
 
             <Card title={t("sos")}>
               <p className="muted small">{t("sosHelp")}</p>

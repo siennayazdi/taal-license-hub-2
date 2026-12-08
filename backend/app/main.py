@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import models  # noqa: F401  (registers the tables)
 from .config import check_production_settings, get_settings
 from .db import Base, engine
-from .routers import auth, commerce, monitoring, orgs, taal
+from .routers import auth, commerce, compliance, monitoring, orgs, taal
 
 
 def _add_missing_columns() -> None:
@@ -25,11 +25,15 @@ def _add_missing_columns() -> None:
 
 def create_app() -> FastAPI:
     check_production_settings()  # refuses to start with unsafe production settings
-    Base.metadata.create_all(engine)
-    _add_missing_columns()
+    if get_settings().is_production:
+        from .migrate import upgrade
+        upgrade()  # production databases are only ever changed by migrations
+    else:
+        Base.metadata.create_all(engine)  # development and tests build the tables directly
+        _add_missing_columns()
 
     app = FastAPI(title="TA'AL License Hub", version="1.0.0")
-    for module in (auth, orgs, commerce, monitoring, taal):
+    for module in (auth, orgs, commerce, compliance, monitoring, taal):
         app.include_router(module.router)
 
     @app.get("/health")

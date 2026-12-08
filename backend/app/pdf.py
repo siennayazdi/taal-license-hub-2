@@ -1,53 +1,113 @@
-"""A tiny PDF writer for invoices and the audit report (text only, no extra packages).
+"""A small PDF writer for invoices and the audit report, with Hebrew and Arabic support.
 
-Standard PDF fonts cover Latin-1 only, so Hebrew and Arabic characters print as '?'.
+Text is drawn with an embedded Unicode font (DejaVu Sans, bundled in app/fonts; override with PDF_FONT_PATH).
+Right-to-left text is prepared in two steps before drawing:
+  1. Arabic letters are reshaped into their joined forms (arabic-reshaper), because PDFs draw glyphs as given.
+  2. The line is reordered for display with the Unicode bidirectional algorithm (python-bidi).
+Lines that start with a right-to-left letter are right-aligned.
 """
+import io
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+
+import arabic_reshaper
+from bidi import get_display
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+from .config import get_settings
+
+FONT_DIR = Path(__file__).parent / "fonts"
+LEFT, RIGHT, TOP, BOTTOM = 50, 545, 790, 50  # points on an A4 page
+BODY_PT, TITLE_PT, LEADING = 10, 14, 14
+
+_reshaper = arabic_reshaper.ArabicReshaper(configuration={"support_ligatures": True})
 
 
-def _esc(text: str) -> str:
-    safe = text.encode("latin-1", errors="replace").decode("latin-1")
-    return safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+@lru_cache(maxsize=1)
+def _fonts() -> tuple[str, str]:
+    """Register the regular and bold fonts once and return their names."""
+    custom = get_settings().pdf_font_path
+    regular = Path(custom) if custom else FONT_DIR / "DejaVuSans.ttf"
+    bold = regular.with_name(regular.stem + "-Bold" + regular.suffix)
+    if not bold.exists():
+        bold = regular
+    pdfmetrics.registerFont(TTFont("HubSans", str(regular)))
+    pdfmetrics.registerFont(TTFont("HubSans-Bold", str(bold)))
+    return "HubSans", "HubSans-Bold"
+
+
+def is_rtl(text: str) -> bool:
+    """True when the first letter with a direction is Hebrew or Arabic."""
+    for ch in text:
+        d = unicodedata.bidirectional(ch)
+        if d in ("R", "AL"):
+            return True
+        if d == "L":
+            return False
+    return False
+
+
+def shape(text: str) -> str:
+    """Return the text ready to draw left to right: Arabic joined, and right-to-left runs reordered."""
+    if not any(unicodedata.bidirectional(c) in ("R", "AL") for c in text):
+        return text
+    joined = _reshaper.reshape(text)
+    return get_display(joined, base_dir="R" if is_rtl(text) else "L")
+
+
+def _wrap(text: str, font: str, size: int, width: float) -> list[str]:
+    """Split a logical line into pieces that fit the width. Done before reordering so words stay in order."""
+    if pdfmetrics.stringWidth(shape(text), font, size) <= width:
+        return [text]
+    pieces, current = [], ""
+    for word in text.split(" "):
+        trial = f"{current} {word}".strip()
+        if current and pdfmetrics.stringWidth(shape(trial), font, size) > width:
+            pieces.append(current)
+            current = word
+        else:
+            current = trial
+    pieces.append(current)
+    return pieces
+
+
+def _draw(c: canvas.Canvas, text: str, y: float, font: str, size: int) -> None:
+    c.setFont(font, size)
+    shown = shape(text)
+    if is_rtl(text):
+        c.drawRightString(RIGHT, y, shown)
+    else:
+        c.drawString(LEFT, y, shown)
 
 
 def make_pdf(title: str, lines: list[str]) -> bytes:
-    per_page = 48
-    chunks = [lines[i:i + per_page] for i in range(0, max(len(lines), 1), per_page)] or [[]]
-    objects: list[bytes] = []
+    regular, bold = _fonts()
+    width = RIGHT - LEFT
+    # Wrap every line first so we know how many pages there are.
+    wrapped: list[str] = []
+    for line in lines:
+        wrapped.extend(_wrap(line, regular, BODY_PT, width) if line else [""])
+    first_top = TOP - 26
+    per_page = int((first_top - BOTTOM) // LEADING) + 1
+    pages = [wrapped[i:i + per_page] for i in range(0, max(len(wrapped), 1), per_page)] or [[]]
 
-    def add(body: str) -> int:
-        objects.append(body.encode("latin-1"))
-        return len(objects)
-
-    add("<< /Type /Catalog /Pages 2 0 R >>")  # 1
-    add("")  # 2, filled in below
-    font_id = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")  # 3
-    bold_id = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")  # 4
-
-    page_ids = []
-    for index, chunk in enumerate(chunks):
-        ops = ["BT", "/F2 14 Tf", "50 790 Td", f"({_esc(title)}) Tj", "/F1 10 Tf", "0 -26 Td", "14 TL"]
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setTitle(title[:200])
+    for number, chunk in enumerate(pages, start=1):
+        for piece in _wrap(title, bold, TITLE_PT, width)[:2]:
+            _draw(c, piece, TOP, bold, TITLE_PT)
+        y = first_top
         for line in chunk:
-            ops.append(f"({_esc(line)}) Tj T*")
-        ops.append("ET")
-        ops.append(f"BT /F1 8 Tf 50 30 Td (Page {index + 1} of {len(chunks)}) Tj ET")
-        stream = "\n".join(ops)
-        content_id = add(f"<< /Length {len(stream.encode('latin-1'))} >>\nstream\n{stream}\nendstream")
-        page_ids.append(add(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-            f"/Resources << /Font << /F1 {font_id} 0 R /F2 {bold_id} 0 R >> >> /Contents {content_id} 0 R >>"
-        ))
-
-    kids = " ".join(f"{p} 0 R" for p in page_ids)
-    objects[1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>".encode("latin-1")
-
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for i, body in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
-    xref = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
-    for off in offsets:
-        out += f"{off:010d} 00000 n \n".encode()
-    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
-    return bytes(out)
+            if line:
+                _draw(c, line, y, regular, BODY_PT)
+            y -= LEADING
+        c.setFont(regular, 8)
+        c.drawString(LEFT, 30, f"Page {number} of {len(pages)}")
+        c.showPage()
+    c.save()
+    return buf.getvalue()

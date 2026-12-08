@@ -21,6 +21,8 @@ class Organization(Base):
     billing_contact_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     billing_contact_email: Mapped[str | None] = mapped_column(String(200), nullable=True)
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=False)
+    vat_certificate_path: Mapped[str | None] = mapped_column(String(300), nullable=True)  # server-side only
+    payment_customer_id: Mapped[str | None] = mapped_column(String(100), nullable=True)  # id at the payment provider
 
 
 class Department(Base):
@@ -105,7 +107,8 @@ class Invoice(Base):
     vat: Mapped[float] = mapped_column(Float)
     total: Mapped[float] = mapped_column(Float)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
-    status: Mapped[str] = mapped_column(String(20), default="issued")  # issued | pending_po | void
+    status: Mapped[str] = mapped_column(String(20), default="issued")  # issued | pending_po | paid | void
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     lines: Mapped[list] = mapped_column(JSON, default=list)
 
@@ -125,7 +128,7 @@ class PurchaseOrder(Base):
 
 
 class PaymentMethod(Base):
-    """Stores a label and last four digits only. Full card or bank numbers are never stored."""
+    """A label, the last four digits and the payment provider's id. Full card or bank numbers are never stored."""
     __tablename__ = "payment_methods"
     id: Mapped[int] = mapped_column(primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
@@ -133,6 +136,23 @@ class PaymentMethod(Base):
     label: Mapped[str] = mapped_column(String(120))
     last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    provider_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)  # set when it can be charged
+
+
+class Payment(Base):
+    """One attempt to charge an invoice through the payment provider."""
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), index=True)
+    payment_method_id: Mapped[int | None] = mapped_column(ForeignKey("payment_methods.id"), nullable=True)
+    amount: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    provider: Mapped[str] = mapped_column(String(20))
+    provider_ref: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(20))  # succeeded | processing | failed
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class AlertRule(Base):
@@ -161,7 +181,7 @@ class SosContact(Base):
 
 
 class Notification(Base):
-    """Alerts are recorded and shown in the portal. Nothing is sent by email, SMS or WhatsApp yet."""
+    """An alert shown in the portal. Email, SMS and WhatsApp copies are sent by app/notify.py."""
     __tablename__ = "notifications"
     id: Mapped[int] = mapped_column(primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
@@ -171,6 +191,47 @@ class Notification(Base):
     dedupe_key: Mapped[str] = mapped_column(String(120), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
+    dispatched: Mapped[bool] = mapped_column(Boolean, default=False)  # outside channels have been tried
+
+
+class NotificationDelivery(Base):
+    """One try to send a notification to one person on one channel."""
+    __tablename__ = "notification_deliveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    notification_id: Mapped[int | None] = mapped_column(ForeignKey("notifications.id"), nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(10))  # email | sms | whatsapp
+    recipient: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(10))  # sent | failed | skipped
+    detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class UptimeCheck(Base):
+    __tablename__ = "uptime_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    target: Mapped[str] = mapped_column(String(300), index=True)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class Soc2Control(Base):
+    """A SOC 2 control TA'AL tracks. This records progress. It is not an audit and certifies nothing."""
+    __tablename__ = "soc2_controls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True)
+    category: Mapped[str] = mapped_column(String(60))
+    title: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="not_started")  # not_started | in_progress | implemented | verified
+    owner: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    evidence_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 
 
 class ActivityEvent(Base):

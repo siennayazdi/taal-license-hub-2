@@ -113,6 +113,12 @@ def test_production_refuses_unsafe_settings(monkeypatch):
     assert "ALLOW_DEV_HEADER" in str(err.value)
     monkeypatch.setenv("ALLOW_DEV_HEADER", "false")
     monkeypatch.setenv("AUTH_MODE", "taal")
+    with pytest.raises(RuntimeError) as err:
+        check_production_settings()
+    assert "PAYMENTS_PROVIDER" in str(err.value)  # the fake provider never charges anyone
+    monkeypatch.setenv("PAYMENTS_PROVIDER", "stripe")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_placeholder")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_placeholder")
     check_production_settings()  # safe now
 
 

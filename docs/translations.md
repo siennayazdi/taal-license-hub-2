@@ -4,4 +4,4 @@ English is complete. Hebrew and Arabic cover the main screens and **are machine-
 
 To see what is still untranslated, call `untranslated("he")` or `untranslated("ar")` (exported from `frontend/src/i18n.tsx`). To add or fix text, edit the `he` / `ar` blocks in the same file.
 
-Known gaps: PDFs (invoices, ADA report) are Latin-1 only, so Hebrew/Arabic text will not print in them yet.
+Known gaps: PDFs now print Hebrew and Arabic with an embedded font, but nobody who reads those languages has checked them, and the newer payment, upload, delivery-log and uptime strings are not reviewed either.
